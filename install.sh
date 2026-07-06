@@ -1043,11 +1043,62 @@ Compose issues: $COMPOSE_ISSUES\n\n\
 Skipped findings were not silently changed; review the report before starting services."
 }
 
+compact_curl_error() {
+    local error_file=$1
+    tr '\n' ' ' <"$error_file" | tr -s '[:space:]' ' ' | cut -c1-500
+}
+
+download_remote_compose() {
+    local destination=$1
+    local default_error
+    local ipv4_error
+    local default_text
+    local ipv4_text
+    local curl_args=(
+        --proto '=https'
+        --tlsv1.2
+        --connect-timeout 10
+        --max-time 30
+        --silent
+        --show-error
+        --fail
+        --location
+    )
+
+    default_error=$(mktemp)
+    ipv4_error=$(mktemp)
+
+    if curl "${curl_args[@]}" "$COMPOSE_URL" \
+        -o "$destination" 2>"$default_error"; then
+        rm -f "$default_error" "$ipv4_error"
+        return 0
+    fi
+    default_text=$(compact_curl_error "$default_error")
+    log_step "Compose download failed on default route: ${default_text:-unknown curl error}"
+
+    # A broken IPv6 route is common on otherwise connected servers. Retry
+    # explicitly over IPv4 before falling back to the existing Compose.
+    if curl -4 "${curl_args[@]}" "$COMPOSE_URL" \
+        -o "$destination" 2>"$ipv4_error"; then
+        log_step "Compose download succeeded through IPv4 fallback"
+        rm -f "$default_error" "$ipv4_error"
+        return 0
+    fi
+    ipv4_text=$(compact_curl_error "$ipv4_error")
+    log_step "Compose download failed through IPv4: ${ipv4_text:-unknown curl error}"
+
+    COMPOSE_DOWNLOAD_ERROR="Default route: ${default_text:-unknown curl error}
+IPv4 fallback: ${ipv4_text:-unknown curl error}"
+    rm -f "$default_error" "$ipv4_error"
+    return 1
+}
+
 download_compose() {
     local compose_tmp
     local compose_backup
     local source_file=""
     local source_description=""
+    local COMPOSE_DOWNLOAD_ERROR=""
     compose_tmp=$(mktemp)
 
     if [[ -n "$COMPOSE_SOURCE_FILE" ]]; then
@@ -1071,24 +1122,27 @@ download_compose() {
 Connection timeout: 10 seconds\n\
 Overall timeout: 60 seconds"
         log_step "Downloading Compose from $COMPOSE_URL"
-        if ! curl --proto '=https' --tlsv1.2 --connect-timeout 10 \
-            --max-time 60 -fsSL "$COMPOSE_URL" -o "$compose_tmp"; then
+        if ! download_remote_compose "$compose_tmp"; then
             rm -f "$compose_tmp"
-            log_step "Compose download failed"
             if [[ -f docker-compose.yml ]]; then
                 COMPOSE_ACTION="keep"
                 report_line \
                     "COMPOSE DOWNLOAD FAILED: existing file was kept ($COMPOSE_URL)"
                 ui_message \
-                    "The supported Compose could not be downloaded.\n\n\
-This is expected before the 2fardgmm repository is published.\n\
-The existing docker-compose.yml was kept.\n\n\
-For local testing, run install.sh from the repository root or set:\n\
-COMPOSE_SOURCE_FILE=/path/to/docker-compose.yml"
+                    "The supported Compose could not be downloaded from this server.\n\n\
+URL: $COMPOSE_URL\n\n\
+$COMPOSE_DOWNLOAD_ERROR\n\n\
+The existing docker-compose.yml was kept.\n\
+Full details: $INSTALL_LOG\n\n\
+Test on this server with:\n\
+curl -4 -fI '$COMPOSE_URL'"
                 return 0
             fi
             ui_message \
-                "The supported Compose could not be downloaded and no existing docker-compose.yml is available."
+                "The supported Compose could not be downloaded and no existing docker-compose.yml is available.\n\n\
+URL: $COMPOSE_URL\n\n\
+$COMPOSE_DOWNLOAD_ERROR\n\n\
+Full details: $INSTALL_LOG"
             exit 1
         fi
         source_description="$COMPOSE_URL"

@@ -1,0 +1,122 @@
+services:
+  free2fa4rdg_setup:
+    image: clllagob/free2fa4rdgmm:setup_${FREE2FA_IMAGE_VERSION:-latest}
+    volumes:
+      - free2fa4rdg_ca_certs:/certs/rootca
+      - free2fa4rdg_ca_private:/certs/rootpca
+      - free2fa4rdg_admin_api_certs:/certs/free2fa4rdg_admin_api
+      - free2fa4rdg_admin_html_certs:/certs/free2fa4rdg_admin_html
+      - free2fa4rdg_api_certs:/certs/free2fa4rdg_api
+    environment:
+      - CA_EXPIRY_DAYS=${CA_EXPIRY_DAYS}
+      - SERVICE_CERT_EXPIRY_DAYS=${SERVICE_CERT_EXPIRY_DAYS:-365}
+      - ADDITIONAL_DNS_NAME_FOR_ADMIN_HTML=${ADDITIONAL_DNS_NAME_FOR_ADMIN_HTML}
+    networks:
+      - free2fa4rdg_ca_network
+    healthcheck:
+      test: ["CMD-SHELL", "[ -f /certs/rootca/ca.crt ]"]
+      interval: 1s
+      timeout: 5s
+      retries: 120
+
+  free2fa4rdg_admin_html:
+    restart: unless-stopped
+    image: clllagob/free2fa4rdgmm:admin_html_${FREE2FA_IMAGE_VERSION:-latest}
+    volumes:
+      - free2fa4rdg_admin_html_certs:/etc/nginx/certs
+      - free2fa4rdg_ca_certs:/usr/local/share/ca-certificates/
+    networks:
+       - free2fa4rdg_admin_network
+    depends_on:
+      free2fa4rdg_admin_api:
+        condition: service_started
+    ports:
+       - "443:443"
+
+  free2fa4rdg_admin_api:
+    restart: unless-stopped
+    image: clllagob/free2fa4rdgmm:admin_api_${FREE2FA_IMAGE_VERSION:-latest}
+    environment:
+       - ADMIN_SECRET_KEY=${ADMIN_SECRET_KEY}
+       - ADMIN_RESET_SECRET=${ADMIN_RESET_SECRET}
+       - RESET_PASSWORD=${RESET_PASSWORD}
+    volumes:
+      - free2fa4rdg_db:/opt/db
+      - free2fa4rdg_admin_api_certs:/app/certs
+    networks:
+      - free2fa4rdg_admin_network
+      - free2fa4rdg_ca_network
+    depends_on:
+      free2fa4rdg_setup:
+        condition: service_healthy
+
+  free2fa4rdg_api:
+    restart: unless-stopped
+    image: clllagob/free2fa4rdgmm:api_${FREE2FA_IMAGE_VERSION:-latest}
+    environment:
+      - FREE2FA_LANG=${FREE2FA_LANG:-ru}
+      - FREE2FA_API_KEY=${FREE2FA_API_KEY}
+      - FREE2FA_TELEGRAM_BOT_TOKEN=${FREE2FA_TELEGRAM_BOT_TOKEN:-none}
+      - FREE2FA_TELEGRAM_BOT_PROXY=${FREE2FA_TELEGRAM_BOT_PROXY:-}
+      - FREE2FA_MAX_BOT_TOKEN=${FREE2FA_MAX_BOT_TOKEN}
+      - FREE2FA_MAX_API=${FREE2FA_MAX_API:-https://platform-api2.max.ru}
+      - FREE2FA_MAX_WEBHOOK_PATH=${FREE2FA_MAX_WEBHOOK_PATH:-/max/webhook}
+      - FREE2FA_HTTP_TIMEOUT=${FREE2FA_HTTP_TIMEOUT:-10}
+      - FREE2FA_AUTO_REG_ENABLED=${FREE2FA_AUTO_REG_ENABLED:-false}
+      - FREE2FA_BYPASS_ENABLED=${FREE2FA_BYPASS_ENABLED:-false}
+      - FREE2FA_TIMEOUT=${FREE2FA_TIMEOUT:-20}
+      - ALLOW_API_FAILURE_PASS=${ALLOW_API_FAILURE_PASS:-false}
+      - FREE2FA_UNSAFE_MODE_ACK=${FREE2FA_UNSAFE_MODE_ACK:-false}
+      - FREE2FA_CACHE_ENABLED=${FREE2FA_CACHE_ENABLED:-true}
+      - FREE2FA_CACHE_TTL=${FREE2FA_CACHE_TTL:-32400}
+    volumes:
+      - free2fa4rdg_db:/opt/db
+      - free2fa4rdg_api_certs:/app/certs
+      - free2fa4rdg_ca_certs:/usr/local/share/ca-certificates/
+    networks:
+      - free2fa4rdg_network
+    depends_on:
+      free2fa4rdg_setup:
+        condition: service_healthy
+
+  free2fa4rdg_freeradius:
+    restart: unless-stopped
+    image: clllagob/free2fa4rdgmm:freeradius_${FREE2FA_IMAGE_VERSION:-latest}
+    environment:
+      - RADIUS_CLIENT_SECRET=${RADIUS_CLIENT_SECRET}
+      - ALLOW_LEGACY_RADIUS_SECRET=${ALLOW_LEGACY_RADIUS_SECRET:-false}
+      - FREE2FA_API_KEY=${FREE2FA_API_KEY}
+      - RADIUS_CLIENT_TIMEOUT=${FREE2FA_TIMEOUT}
+      - RADIUS_START_SERVERS=${RADIUS_START_SERVERS}
+      - RADIUS_MAX_SERVERS=${RADIUS_MAX_SERVERS}
+      - RADIUS_MAX_SPARE_SERVERS=${RADIUS_MAX_SPARE_SERVERS}
+      - RADIUS_MIN_SPARE_SERVERS=${RADIUS_MIN_SPARE_SERVERS}
+      - REQUIRE_MESSAGE_AUTHENTICATOR=${REQUIRE_MESSAGE_AUTHENTICATOR}
+      - FREE2FA_CACHE_ENABLED=${FREE2FA_CACHE_ENABLED:-true}
+      - FREE2FA_CACHE_TTL=${FREE2FA_CACHE_TTL:-32400}
+      - FREE2FA_DEBUG_ENABLED=${FREE2FA_DEBUG_ENABLED:-false}
+    depends_on:
+      - free2fa4rdg_api
+    networks:
+      - free2fa4rdg_network
+    ports:
+      - "1812:1812/udp"
+    volumes:
+      - free2fa4rdg_ca_certs:/usr/local/share/ca-certificates/:ro
+    entrypoint: "./start.sh"
+
+volumes:
+  free2fa4rdg_db:
+  free2fa4rdg_admin_api_certs:
+  free2fa4rdg_admin_html_certs:
+  free2fa4rdg_ca_certs:
+  free2fa4rdg_ca_private:
+  free2fa4rdg_api_certs:
+
+networks:
+  free2fa4rdg_admin_network:
+    driver: bridge
+  free2fa4rdg_network:
+    driver: bridge
+  free2fa4rdg_ca_network:
+    driver: bridge

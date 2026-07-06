@@ -1,0 +1,65 @@
+# Secrets and machine-specific configuration
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+
+# Installer output and backups
+*.backup-*
+*.bak
+*.log
+upgrade-report-*.txt
+docker-compose.yml.backup-*
+
+# Runtime data
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.pid
+
+# Python
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.coverage
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Vagrant, IDE and operating system files
+.vagrant/
+.idea/
+.vscode/
+.codex/
+.agents/
+*.code-workspace
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Build and archive artifacts
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+dist/
+build/
+SECURITY.md
+docker/dev/
+docker/beta/
+tests/
+docker/build_beta.sh
+docker/build_retag.sh
+docker/build.sh
